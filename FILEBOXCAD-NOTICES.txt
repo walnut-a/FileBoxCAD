@@ -1,0 +1,39 @@
+FileBoxCAD · 原生 CAD 加速 / Native CAD Acceleration
+
+FileBoxCAD 使用 Open CASCADE Technology (OCCT) 的建模与数据交换功能，以及
+occt-import-js 的导入代码。它是一个独立的可执行文件，通过标准输入和输出交换数据。
+FileBoxCAD 及其库修改按 GNU LGPL 2.1 发布。原库的版权及适用例外保留。
+允许为自己使用修改并重新链接该组件，以及为调试这些修改进行逆向工程。
+使用主程序的条款不限制这些权利。软件按现状提供，不提供担保。
+
+FileBoxCAD uses facilities provided by Open CASCADE Technology and the
+occt-import-js importer. It runs in a separate process communicating over
+standard input and output. FileBoxCAD and the changes to its libraries
+are distributed under the GNU Lesser General Public License version 2.1.
+You may modify and relink this component for your own use and reverse
+engineer it to debug such modifications. No FileBox terms limit these
+rights. This software comes without warranty.
+
+FileBoxCAD © 2026 FileBox contributors. LGPL-2.1, see license.occt.txt.
+Open CASCADE Technology 7.9.1 © Open CASCADE SAS, Matra Datavision and
+contributors. LGPL-2.1 with the Open CASCADE exception, see
+license.occt.txt and OCCT_LGPL_EXCEPTION.txt.
+https://github.com/Open-Cascade-SAS/OCCT/tree/V7_9_1
+occt-import-js 0.0.23 © Viktor Kovacs and contributors. LGPL-2.1, see
+license.occt-import-js.txt.
+https://github.com/kovacsv/occt-import-js/tree/c2148e54b456b571238d35cac037d304053d64b2
+Studio lighting data generated using Three.js r187, MIT, see license.three.txt.
+
+FileBoxCAD modifications, 2026-12-12 through 2026-12-14
+OCCT: import-only build, STEP and BREP reading, naming, geometry
+processing, meshing, progress, outlines and partial assembly display.
+occt-import-js: STEP and BREP import, names, colors and mesh generation.
+The accompanying source package identifies modified files and includes
+the patches, added files, and build and relinking instructions.
+
+源码和重新链接材料 / Corresponding source and relinking materials
+https://github.com/walnut-a/FileBoxCAD
+https://github.com/walnut-a/FileBox-Public/releases
+在同版本 Release 下载 FileBoxCAD 的 source.tar.gz，解压后参阅 README.md。
+Download the FileBoxCAD source.tar.gz from the same release as your DMG.
+The archive includes the library code used for that build. See README.md.

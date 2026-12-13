@@ -1,0 +1,583 @@
+--- a/src/Intf/Intf_InterferencePolygon2d.cxx
++++ b/src/Intf/Intf_InterferencePolygon2d.cxx
+@@ -24,0 +25 @@
++#include "step-intersections.hxx"
+@@ -144,0 +146,3 @@
++  if (FileBoxStep::intersections(Obje1, Obje2, n1, n2, false,
++                                 [this](const auto&... args) { Intersect(args...); }))
++    return;
+@@ -178,0 +183,3 @@
++  if (FileBoxStep::intersections(Obje, Obje, n, n, true,
++                                 [this](const auto&... args) { Intersect(args...); }))
++    return;
+--- a/src/ShapeBuild/ShapeBuild_ReShape.cxx
++++ b/src/ShapeBuild/ShapeBuild_ReShape.cxx
+@@ -199 +199 @@
+-  TopoDS_Shape       result = shape.EmptyCopied();
++  TopoDS_Shape       result;
+@@ -201 +201 @@
+-  result.Orientation(TopAbs_FORWARD);              // protect against INTERNAL or EXTERNAL shapes
++  Standard_Integer unchanged = 0;
+@@ -209,0 +210,16 @@
++    if (!modif && newsh == sh)
++    {
++      // 保留 TopoDS_Builder::Add 对子形状的冻结和状态更新，暂不复制父形状。
++      sh.TShape()->Free(Standard_False);
++      locStatus |= ShapeExtend::EncodeStatus(ShapeExtend_DONE3);
++      ++unchanged;
++      continue;
++    }
++    if (!modif)
++    {
++      result = shape.EmptyCopied();
++      result.Orientation(TopAbs_FORWARD);
++      TopoDS_Iterator prefix(shape, Standard_False);
++      for (; unchanged > 0; --unchanged, prefix.Next())
++        B.Add(result, prefix.Value());
++    }
+--- a/src/BSplSLib/BSplSLib.cxx
++++ b/src/BSplSLib/BSplSLib.cxx
+@@ -23,0 +24,2 @@
++#include <algorithm>
++#include "step-coefficients.hxx"
+@@ -48 +50 @@
+-  BSplSLib_DataContainer(Standard_Integer UDegree, Standard_Integer VDegree)
++  BSplSLib_DataContainer(Standard_Integer UDegree, Standard_Integer VDegree, bool localEvaluation = false)
+@@ -55,3 +57,8 @@
+-  }
+-
+-  Standard_Real poles[4 * (25 + 1) * (25 + 1)]{};
++    // 建立样条缓存和求零至二阶导数只使用当前区间的控制点，每点最多四个分量。
++    // 更高阶和任意阶导数仍初始化完整工作区。
++    const bool local = localEvaluation && UDegree >= 1 && UDegree <= 25 && VDegree >= 1 && VDegree <= 25;
++    const auto count = local ? 4 * (UDegree + 1) * (VDegree + 1) : sizeof(poles) / sizeof(poles[0]);
++    std::fill_n(poles, count, 0.0);
++  }
++
++  Standard_Real poles[4 * (25 + 1) * (25 + 1)];
+@@ -74,7 +81,8 @@
+-void BSplSLib::RationalDerivative(const Standard_Integer UDeg,
+-                                  const Standard_Integer VDeg,
+-                                  const Standard_Integer N,
+-                                  const Standard_Integer M,
+-                                  Standard_Real&         HDerivatives,
+-                                  Standard_Real&         RDerivatives,
+-                                  const Standard_Boolean All)
++[[clang::always_inline]]
++static void fileboxRational(const Standard_Integer UDeg,
++                            const Standard_Integer VDeg,
++                            const Standard_Integer N,
++                            const Standard_Integer M,
++                            Standard_Real&         HDerivatives,
++                            Standard_Real&         RDerivatives,
++                            const Standard_Boolean All)
+@@ -279,0 +288,17 @@
++void BSplSLib::RationalDerivative(const Standard_Integer UDeg,
++                                  const Standard_Integer VDeg,
++                                  const Standard_Integer N,
++                                  const Standard_Integer M,
++                                  Standard_Real&         HDerivatives,
++                                  Standard_Real&         RDerivatives,
++                                  const Standard_Boolean All)
++{
++  // 两个方向都求全部低阶导数时，把次数作为常量传入同一套实现。
++  if (All && UDeg == VDeg && UDeg == N && N == M)
++  {
++    if (N == 1) return fileboxRational(1, 1, 1, 1, HDerivatives, RDerivatives, true);
++    if (N == 2) return fileboxRational(2, 2, 2, 2, HDerivatives, RDerivatives, true);
++  }
++  fileboxRational(UDeg, VDeg, N, M, HDerivatives, RDerivatives, All);
++}
++
+@@ -701 +726 @@
+-  BSplSLib_DataContainer dc(UDegree, VDegree);
++  BSplSLib_DataContainer dc(UDegree, VDegree, true);
+@@ -773 +798 @@
+-  BSplSLib_DataContainer dc(UDegree, VDegree);
++  BSplSLib_DataContainer dc(UDegree, VDegree, true);
+@@ -897 +922 @@
+-  BSplSLib_DataContainer dc(UDegree, VDegree);
++  BSplSLib_DataContainer dc(UDegree, VDegree, true);
+@@ -982 +1007 @@
+-  BSplSLib_DataContainer dc(UDegree, VDegree);
++  BSplSLib_DataContainer dc(UDegree, VDegree, true);
+@@ -2335 +2360 @@
+-  BSplSLib_DataContainer dc(theUDegree, theVDegree);
++  BSplSLib_DataContainer dc(theUDegree, theVDegree, true);
+@@ -2378,0 +2404,8 @@
++  if (FileBoxStep::SurfaceSpan::supports(d1, d2, aDimension, aCacheShift))
++  {
++    const FileBoxStep::SurfaceSpan span{d1, d2, aDimension, {u1, u2, aDomains[0], aDomains[1]},
++                                        dc.knots1, dc.knots2, dc.poles};
++    span.build(theUIndex, theVIndex,
++               &theCacheArray(theCacheArray.LowerRow(), theCacheArray.LowerCol()));
++    return;
++  }
+@@ -3372 +3405,3 @@
+-        for (pp = lower[0]; pp <= upper[0]; pp++)
++        const int lastP = FileBoxStep::lastPole(lower[0], upper[0], poles_length[0]);
++        const int lastQ = FileBoxStep::lastPole(lower[1], upper[1], poles_length[1]);
++        for (pp = lower[0]; pp <= lastP; pp++)
+@@ -3376 +3411 @@
+-          for (qq = lower[1]; qq <= upper[1]; qq++)
++          for (qq = lower[1]; qq <= lastQ; qq++)
+@@ -3481 +3516,3 @@
+-        for (pp = lower[1]; pp <= upper[1]; pp++)
++        const int lastP = FileBoxStep::lastPole(lower[1], upper[1], poles_length[1]);
++        const int lastQ = FileBoxStep::lastPole(lower[0], upper[0], poles_length[0]);
++        for (pp = lower[1]; pp <= lastP; pp++)
+@@ -3485 +3522 @@
+-          for (qq = lower[0]; qq <= upper[0]; qq++)
++          for (qq = lower[0]; qq <= lastQ; qq++)
+--- a/src/BSplCLib/BSplCLib.cxx
++++ b/src/BSplCLib/BSplCLib.cxx
+@@ -261,0 +262,6 @@
++  // 周期校正后，只有一个区间时原有的上下界裁剪只可能返回 First。
++  if (First == Last1)
++  {
++    KnotIndex = First;
++    return;
++  }
+@@ -1208,6 +1214,7 @@
+-void BSplCLib::Bohm(const Standard_Real    U,
+-                    const Standard_Integer Degree,
+-                    const Standard_Integer N,
+-                    Standard_Real&         Knots,
+-                    const Standard_Integer Dimension,
+-                    Standard_Real&         Poles)
++[[clang::always_inline]]
++static void fileboxBohm(const Standard_Real    U,
++                        const Standard_Integer Degree,
++                        const Standard_Integer N,
++                        Standard_Real&         Knots,
++                        const Standard_Integer Dimension,
++                        Standard_Real&         Poles)
+@@ -1557,0 +1565,17 @@
++}
++
++void BSplCLib::Bohm(const Standard_Real    U,
++                    const Standard_Integer Degree,
++                    const Standard_Integer N,
++                    Standard_Real&         Knots,
++                    const Standard_Integer Dimension,
++                    Standard_Real&         Poles)
++{
++  // 构建缓存时需要全部导数。给编译器传入常见的次数以展开原循环，保留运算顺序。
++  if (N == Degree)
++  {
++    if (Degree == 3) return fileboxBohm(U, 3, 3, Knots, Dimension, Poles);
++    if (Degree == 2) return fileboxBohm(U, 2, 2, Knots, Dimension, Poles);
++    if (Degree == 1) return fileboxBohm(U, 1, 1, Knots, Dimension, Poles);
++  }
++  fileboxBohm(U, Degree, N, Knots, Dimension, Poles);
+--- a/src/PLib/PLib.hxx
++++ b/src/PLib/PLib.hxx
+@@ -448,0 +449,7 @@
++namespace FileBoxStep
++{
++// 仅供独立预览器的 BSplSLib_Cache 使用。沿用 OCCT 的系数布局和预先清零的结果数组。
++bool surfacePatch(int order, const int* degrees, int cols,
++                   double* poles, const double* uv, double* result);
++}
++
+--- a/src/PLib/PLib.cxx
++++ b/src/PLib/PLib.cxx
+@@ -750 +750 @@
+-inline void eval_poly0(double* aRes, double* aCoeffs, int Degree, double Par)
++[[clang::always_inline]] inline void fileboxEval0(double* aRes, double* aCoeffs, int Degree, double Par)
+@@ -760,0 +761,13 @@
++}
++
++template <int dim>
++inline void eval_poly0(double* aRes, double* aCoeffs, int Degree, double Par)
++{
++  // 二维和三维曲线、齐次坐标及其控制点行沿用同一套多项式求值。
++  if constexpr (dim == 2 || dim == 3 || dim == 4 || dim == 8 || dim == 12 || dim == 16)
++  {
++    if (Degree == 3) return fileboxEval0<dim>(aRes, aCoeffs, 3, Par);
++    if (Degree == 2) return fileboxEval0<dim>(aRes, aCoeffs, 2, Par);
++    if (Degree == 1) return fileboxEval0<dim>(aRes, aCoeffs, 1, Par);
++  }
++  fileboxEval0<dim>(aRes, aCoeffs, Degree, Par);
+@@ -785 +798 @@
+-inline void eval_poly2(double* aRes, double* aCoeffs, int Degree, double Par)
++[[clang::always_inline]] inline void eval_poly2(double* aRes, double* aCoeffs, int Degree, double Par)
+@@ -806,0 +820,77 @@
++
++namespace FileBoxStep
++{
++// 沿用 PLib 的 Horner 循环，给编译器传入固定次数、维度和导数阶数。
++template<int Dimension, int Degree, int Order>
++[[clang::always_inline]] static void evaluate(double* coefficients, double parameter, double* result)
++{
++  double* last = coefficients + Dimension * Degree;
++  if constexpr (Order == 0)
++    fileboxEval0<Dimension>(result, last, Degree, parameter);
++  else if constexpr (Order == 1 || Degree == 1)
++    eval_poly1<Dimension>(result, last, Degree, parameter);
++  else
++    eval_poly2<Dimension>(result, last, Degree, parameter);
++}
++
++template<int Low, int High, int Order, int Dimension = 4>
++[[clang::always_inline]] static void evaluatePatch(double* poles, const double* uv, double* result)
++{
++  // 缓存已将低次方向放在行内。先求高次方向的各行，再沿低次方向展开。
++  constexpr int width = Dimension * (Low + 1);
++  constexpr int stride = Dimension * (Order + 1);
++  double rows[width * (Order + 1)];
++  evaluate<width, High, Order>(poles, uv[1], rows);
++  evaluate<Dimension, Low, Order>(rows, uv[0], result);
++  if constexpr (Order >= 1)
++    evaluate<Dimension, Low, Order - 1>(rows + width, uv[0], result + stride);
++  if constexpr (Order == 2)
++    evaluate<Dimension, Low, 0>(rows + 2 * width, uv[0], result + 2 * stride);
++}
++
++template<int Order>
++static bool tryPatch(const int* degrees, int cols, double* poles, const double* uv, double* result)
++{
++  if (degrees[0] == 2 && degrees[1] == 2 && cols == 12)
++    evaluatePatch<2, 2, Order>(poles, uv, result);
++  else if (degrees[0] == 1 && degrees[1] == 2 && cols == 8)
++    evaluatePatch<1, 2, Order>(poles, uv, result);
++  else if (degrees[0] == 3 && degrees[1] == 3 && cols == 16)
++    evaluatePatch<3, 3, Order>(poles, uv, result);
++  else if (degrees[0] == 3 && degrees[1] == 6 && cols == 16)
++    evaluatePatch<3, 6, Order>(poles, uv, result);
++  else if (degrees[0] == 6 && degrees[1] == 8 && cols == 28)
++    evaluatePatch<6, 8, Order>(poles, uv, result);
++  else if (degrees[0] == 6 && degrees[1] == 10 && cols == 28)
++    evaluatePatch<6, 10, Order>(poles, uv, result);
++  else if (degrees[0] == 5 && degrees[1] == 5 && cols == 18)
++    evaluatePatch<5, 5, Order, 3>(poles, uv, result);
++  else if (degrees[0] == 5 && degrees[1] == 6 && cols == 18)
++    evaluatePatch<5, 6, Order, 3>(poles, uv, result);
++  else if (degrees[0] == 3 && degrees[1] == 3 && cols == 12)
++    evaluatePatch<3, 3, Order, 3>(poles, uv, result);
++  else if (degrees[0] == 2 && degrees[1] == 2 && cols == 9)
++    evaluatePatch<2, 2, Order, 3>(poles, uv, result);
++  else if (degrees[0] == 1 && degrees[1] == 2 && cols == 6)
++    evaluatePatch<1, 2, Order, 3>(poles, uv, result);
++  else if (degrees[0] == 2 && degrees[1] == 3 && cols == 12)
++    evaluatePatch<2, 3, Order>(poles, uv, result);
++  else if (degrees[0] == 1 && degrees[1] == 3 && cols == 8)
++    evaluatePatch<1, 3, Order>(poles, uv, result);
++  else
++    return false;
++  return true;
++}
++
++bool surfacePatch(int order, const int* degrees, int cols,
++                   double* poles, const double* uv, double* result)
++{
++  switch (order)
++  {
++    case 0: return tryPatch<0>(degrees, cols, poles, uv, result);
++    case 1: return tryPatch<1>(degrees, cols, poles, uv, result);
++    case 2: return tryPatch<2>(degrees, cols, poles, uv, result);
++    default: return false;
++  }
++}
++} // namespace FileBoxStep
+@@ -1069,0 +1160,3 @@
++      break;
++    case 16:
++      eval_poly0<16>(aRes, aCoeffs, Degree, Par);
+--- a/src/BSplSLib/BSplSLib_Cache.cxx
++++ b/src/BSplSLib/BSplSLib_Cache.cxx
+@@ -15,0 +16 @@
++#include "step-coefficients.hxx"
+@@ -17,0 +19 @@
++#include <PLib.hxx>
+@@ -22,0 +25,3 @@
++
++// 最高次数 25，每行最多 26 个齐次控制点。更长的行仍由 LocalArray 自动扩展。
++static constexpr int FileBoxMaxCols = 4 * 26;
+@@ -132,18 +137,22 @@
+-  NCollection_LocalArray<Standard_Real> aTransientCoeffs(aCacheCols); // array for intermediate results
+-  // clang-format on
+-
+-  // Calculate intermediate value of cached polynomial along columns
+-  PLib::NoDerivativeEvalPolynomial(aParameters[1],
+-                                   aMinMaxDegree[1],
+-                                   aCacheCols,
+-                                   aMinMaxDegree[1] * aCacheCols,
+-                                   aPolesArray[0],
+-                                   aTransientCoeffs[0]);
+-
+-  // Calculate total value
+-  PLib::NoDerivativeEvalPolynomial(aParameters[0],
+-                                   aMinMaxDegree[0],
+-                                   aDimension,
+-                                   aDimension * aMinMaxDegree[0],
+-                                   aTransientCoeffs[0],
+-                                   aPoint[0]);
++  if (aMinMaxDegree[1] > 10
++      || !FileBoxStep::surfacePatch(0, aMinMaxDegree, aCacheCols, aPolesArray, aParameters, aPoint))
++  {
++    NCollection_LocalArray<Standard_Real, FileBoxMaxCols> aTransientCoeffs(aCacheCols);
++    // clang-format on
++
++    // Calculate intermediate value of cached polynomial along columns
++    PLib::NoDerivativeEvalPolynomial(aParameters[1],
++                                     aMinMaxDegree[1],
++                                     aCacheCols,
++                                     aMinMaxDegree[1] * aCacheCols,
++                                     aPolesArray[0],
++                                     aTransientCoeffs[0]);
++
++    // Calculate total value
++    PLib::NoDerivativeEvalPolynomial(aParameters[0],
++                                     aMinMaxDegree[0],
++                                     aDimension,
++                                     aDimension * aMinMaxDegree[0],
++                                     aTransientCoeffs[0],
++                                     aPoint[0]);
++  }
+@@ -201,27 +210,31 @@
+-  NCollection_LocalArray<Standard_Real> aTransientCoeffs(aCacheCols<<1); // array for intermediate results
+-  // clang-format on
+-
+-  // Calculate intermediate values and derivatives of bivariate polynomial along variable with
+-  // maximal degree
+-  PLib::EvalPolynomial(aParameters[1],
+-                       1,
+-                       aMinMaxDegree[1],
+-                       aCacheCols,
+-                       aPolesArray[0],
+-                       aTransientCoeffs[0]);
+-
+-  // Calculate a point on surface and a derivative along variable with minimal degree
+-  PLib::EvalPolynomial(aParameters[0],
+-                       1,
+-                       aMinMaxDegree[0],
+-                       aDimension,
+-                       aTransientCoeffs[0],
+-                       aPntDeriv[0]);
+-
+-  // Calculate derivative along variable with maximal degree
+-  PLib::NoDerivativeEvalPolynomial(aParameters[0],
+-                                   aMinMaxDegree[0],
+-                                   aDimension,
+-                                   aMinMaxDegree[0] * aDimension,
+-                                   aTransientCoeffs[aCacheCols],
+-                                   aPntDeriv[aDimension << 1]);
++  if (aMinMaxDegree[1] > 10
++      || !FileBoxStep::surfacePatch(1, aMinMaxDegree, aCacheCols, aPolesArray, aParameters, aPntDeriv))
++  {
++    NCollection_LocalArray<Standard_Real, 2 * FileBoxMaxCols> aTransientCoeffs(aCacheCols << 1);
++    // clang-format on
++
++    // Calculate intermediate values and derivatives of bivariate polynomial along variable with
++    // maximal degree
++    PLib::EvalPolynomial(aParameters[1],
++                         1,
++                         aMinMaxDegree[1],
++                         aCacheCols,
++                         aPolesArray[0],
++                         aTransientCoeffs[0]);
++
++    // Calculate a point on surface and a derivative along variable with minimal degree
++    PLib::EvalPolynomial(aParameters[0],
++                         1,
++                         aMinMaxDegree[0],
++                         aDimension,
++                         aTransientCoeffs[0],
++                         aPntDeriv[0]);
++
++    // Calculate derivative along variable with maximal degree
++    PLib::NoDerivativeEvalPolynomial(aParameters[0],
++                                     aMinMaxDegree[0],
++                                     aDimension,
++                                     aMinMaxDegree[0] * aDimension,
++                                     aTransientCoeffs[aCacheCols],
++                                     aPntDeriv[aDimension << 1]);
++  }
+@@ -233 +246 @@
+-    BSplSLib::RationalDerivative(1, 1, 1, 1, aPntDeriv[0], aTempStorage[0]);
++    FileBoxStep::surfaceDerivatives<1>(aPntDeriv, aTempStorage);
+@@ -303,44 +316,48 @@
+-  NCollection_LocalArray<Standard_Real> aTransientCoeffs(3 * aCacheCols); // array for intermediate results
+-  // Calculating derivative to be evaluate and
+-  // nulling transient coefficients when max or min derivative is less than 2
+-  // clang-format on
+-  Standard_Integer aMinMaxDeriv[2] = {Min(2, aMinMaxDegree[0]), Min(2, aMinMaxDegree[1])};
+-  for (Standard_Integer i = aMinMaxDeriv[1] + 1; i < 3; i++)
+-  {
+-    Standard_Integer index = i * aCacheCols;
+-    for (Standard_Integer j = 0; j < aCacheCols; j++)
+-      aTransientCoeffs[index++] = 0.0;
+-  }
+-
+-  // Calculate intermediate values and derivatives of bivariate polynomial along variable with
+-  // maximal degree
+-  PLib::EvalPolynomial(aParameters[1],
+-                       aMinMaxDeriv[1],
+-                       aMinMaxDegree[1],
+-                       aCacheCols,
+-                       aPolesArray[0],
+-                       aTransientCoeffs[0]);
+-
+-  // Calculate a point on surface and a derivatives along variable with minimal degree
+-  PLib::EvalPolynomial(aParameters[0],
+-                       aMinMaxDeriv[0],
+-                       aMinMaxDegree[0],
+-                       aDimension,
+-                       aTransientCoeffs[0],
+-                       aPntDeriv[0]);
+-
+-  // Calculate derivative along variable with maximal degree and mixed derivative
+-  PLib::EvalPolynomial(aParameters[0],
+-                       1,
+-                       aMinMaxDegree[0],
+-                       aDimension,
+-                       aTransientCoeffs[aCacheCols],
+-                       aPntDeriv[3 * aDimension]);
+-
+-  // Calculate second derivative along variable with maximal degree
+-  PLib::NoDerivativeEvalPolynomial(aParameters[0],
+-                                   aMinMaxDegree[0],
+-                                   aDimension,
+-                                   aMinMaxDegree[0] * aDimension,
+-                                   aTransientCoeffs[aCacheCols << 1],
+-                                   aPntDeriv[6 * aDimension]);
++  if (aMinMaxDegree[1] > 10
++      || !FileBoxStep::surfacePatch(2, aMinMaxDegree, aCacheCols, aPolesArray, aParameters, aPntDeriv))
++  {
++    NCollection_LocalArray<Standard_Real, 3 * FileBoxMaxCols> aTransientCoeffs(3 * aCacheCols);
++    // Calculating derivative to be evaluate and
++    // nulling transient coefficients when max or min derivative is less than 2
++    // clang-format on
++    Standard_Integer aMinMaxDeriv[2] = {Min(2, aMinMaxDegree[0]), Min(2, aMinMaxDegree[1])};
++    for (Standard_Integer i = aMinMaxDeriv[1] + 1; i < 3; i++)
++    {
++      Standard_Integer index = i * aCacheCols;
++      for (Standard_Integer j = 0; j < aCacheCols; j++)
++        aTransientCoeffs[index++] = 0.0;
++    }
++
++    // Calculate intermediate values and derivatives of bivariate polynomial along variable with
++    // maximal degree
++    PLib::EvalPolynomial(aParameters[1],
++                         aMinMaxDeriv[1],
++                         aMinMaxDegree[1],
++                         aCacheCols,
++                         aPolesArray[0],
++                         aTransientCoeffs[0]);
++
++    // Calculate a point on surface and a derivatives along variable with minimal degree
++    PLib::EvalPolynomial(aParameters[0],
++                         aMinMaxDeriv[0],
++                         aMinMaxDegree[0],
++                         aDimension,
++                         aTransientCoeffs[0],
++                         aPntDeriv[0]);
++
++    // Calculate derivative along variable with maximal degree and mixed derivative
++    PLib::EvalPolynomial(aParameters[0],
++                         1,
++                         aMinMaxDegree[0],
++                         aDimension,
++                         aTransientCoeffs[aCacheCols],
++                         aPntDeriv[3 * aDimension]);
++
++    // Calculate second derivative along variable with maximal degree
++    PLib::NoDerivativeEvalPolynomial(aParameters[0],
++                                     aMinMaxDegree[0],
++                                     aDimension,
++                                     aMinMaxDegree[0] * aDimension,
++                                     aTransientCoeffs[aCacheCols << 1],
++                                     aPntDeriv[6 * aDimension]);
++  }
+@@ -352 +369 @@
+-    BSplSLib::RationalDerivative(2, 2, 2, 2, aPntDeriv[0], aTempStorage[0]);
++    FileBoxStep::surfaceDerivatives<2>(aPntDeriv, aTempStorage);
+--- a/src/XSControl/XSControl_TransferReader.cxx
++++ b/src/XSControl/XSControl_TransferReader.cxx
+@@ -29 +29 @@
+-#include <ShapeFix.hxx>
++#include <step-batch.hxx>
+@@ -361 +361 @@
+-  ShapeFix::EncodeRegularity(sh, tolang);
++  FileBoxStep::encodeRegularity(sh, tolang);
+--- a/src/BRepTools/BRepTools_ReShape.hxx
++++ b/src/BRepTools/BRepTools_ReShape.hxx
+@@ -54,0 +55,38 @@
++  // ShapeFix_Face 已在本轮遍历前更新整面。只有面未变且替换表未写入时可省略重复遍历。
++  class WirePass
++  {
++  public:
++    WirePass(BRepTools_ReShape* context, const TopoDS_Shape& face, const TopoDS_Shape& applied)
++        : myContext(context), myFace(applied), myCount(face.NbChildren())
++    {
++      if (!context) return;
++      myLocation = context->ModeConsiderLocation();
++      mySavedStatus = context->myStatus;
++      context->myWirePass = myCount > 1 && face.IsEqual(applied) ? this : nullptr;
++    }
++
++    WirePass(const WirePass&) = delete;
++    WirePass& operator=(const WirePass&) = delete;
++    ~WirePass() { if (!myContext.IsNull()) myContext->myWirePass = nullptr; }
++
++    bool Restore(const TopoDS_Shape& face) const
++    {
++      if (!myFace.IsEqual(face) || myCount != face.NbChildren() ||
++          myLocation != myContext->ModeConsiderLocation())
++        return false;
++      myContext->myStatus = mySavedStatus;
++      return true;
++    }
++
++  private:
++    Handle(BRepTools_ReShape) myContext;
++    TopoDS_Shape myFace;
++    int myCount, mySavedStatus = 0;
++    bool myLocation = false;
++  };
++
++  bool ReuseWireFace(const TopoDS_Shape& face)
++  {
++    return myWirePass && myWirePass->Restore(face);
++  }
++
+@@ -237,0 +276 @@
++  const WirePass* myWirePass = nullptr;
+--- a/src/BRepTools/BRepTools_ReShape.cxx
++++ b/src/BRepTools/BRepTools_ReShape.cxx
+@@ -133,0 +134 @@
++  myWirePass = nullptr;
+@@ -184,0 +186 @@
++  myWirePass = nullptr;
+--- a/src/ShapeFix/ShapeFix_Face.cxx
++++ b/src/ShapeFix/ShapeFix_Face.cxx
+@@ -525,0 +526 @@
++      BRepTools_ReShape::WirePass pass(Context().get(), myFace, S);
+--- a/src/ShapeFix/ShapeFix_IntersectionTool.cxx
++++ b/src/ShapeFix/ShapeFix_IntersectionTool.cxx
+@@ -922 +922,3 @@
+-  TopoDS_Shape  SF         = Context()->Apply(face);
++  // 闭合轮廓至多三条边时没有非相邻边对。位置、方向和修复上下文须与本轮一致。
++  TopoDS_Shape SF = sewd->NbEdges() < 4 && myContext->ReuseWireFace(face)
++                      ? TopoDS_Shape(face) : myContext->Apply(face);
+@@ -924,6 +926 @@
+-  for (TopExp_Explorer exp(SF, TopAbs_VERTEX); exp.More(); exp.Next())
+-  {
+-    Standard_Real tolV = BRep_Tool::Tolerance(TopoDS::Vertex(exp.Current()));
+-    MaxTolVert         = Max(MaxTolVert, tolV);
+-  }
+-  MaxTolVert = Min(MaxTolVert, myMaxTol);
++  bool          hasTolerance = false;
+@@ -977,0 +975,11 @@
++        // 只有自交修复使用顶点容差。保留前面的拓扑更新，在第一次实际相交时读取一次。
++        if (!hasTolerance && (Inter.NbPoints() || Inter.NbSegments()))
++        {
++          for (TopExp_Explorer exp(SF, TopAbs_VERTEX); exp.More(); exp.Next())
++          {
++            Standard_Real tolV = BRep_Tool::Tolerance(TopoDS::Vertex(exp.Current()));
++            MaxTolVert         = Max(MaxTolVert, tolV);
++          }
++          MaxTolVert = Min(MaxTolVert, myMaxTol);
++          hasTolerance = true;
++        }

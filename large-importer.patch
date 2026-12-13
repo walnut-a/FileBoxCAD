@@ -1,0 +1,50 @@
+--- a/importer-utils.cpp
++++ b/importer-utils.cpp
+@@ -1,0 +2 @@
++#include "step-preview.hxx"
+@@ -25,0 +27,3 @@
++    if (FileBoxStep::enabled && !HasTriangulation ()) {
++        triangulation = FileBoxStep::retry (face, location);
++    }
+@@ -143,0 +148,4 @@
++    if (FileBoxStep::enabled) {
++        FileBoxStep::mesh (shape, linDeflection, angDeflection, params.linearDeflection);
++        return true;
++    }
+--- a/importer-step.cpp
++++ b/importer-step.cpp
+@@ -1,0 +2 @@
++#include "step-preview.hxx"
+@@ -22 +23 @@
+-    std::istream inputStream (&inputBuffer);
++    std::istream inputStream (FileBoxStep::input ? FileBoxStep::input : &inputBuffer);
+@@ -27,0 +29,14 @@
++    if (FileBoxStep::input) {
++        FileBoxStep::progress (FileBoxStep::Stage::Structure);
++        FileBoxStep::singleRoot = stepReader.NbRootsForTransfer () == 1;
++    }
++    if (FileBoxStep::enabled) {
++        stepCafReader.SetLayerMode (false);
++        stepCafReader.SetPropsMode (false);
++        stepCafReader.SetMetaMode (false);
++        stepCafReader.SetProductMetaMode (false);
++        stepCafReader.SetSHUOMode (false);
++        stepCafReader.SetGDTMode (false);
++        stepCafReader.SetMatMode (false);
++        stepCafReader.SetViewMode (false);
++    }
+--- a/importer-xcaf.cpp
++++ b/importer-xcaf.cpp
+@@ -1,0 +2 @@
++#include "step-preview.hxx"
+@@ -42,0 +44,3 @@
++    }
++    if (FileBoxStep::enabled && !FileBoxStep::hasLabel (shape)) {
++        return false;
+--- a/importer-brep.cpp
++++ b/importer-brep.cpp
+@@ -1,0 +2 @@
++#include <brep-buffer.hxx>
+@@ -142 +143 @@
+-    VectorBuffer inputBuffer (fileContent);
++    FileBoxBrep::Buffer inputBuffer (fileContent);

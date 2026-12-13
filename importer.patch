@@ -1,0 +1,28 @@
+--- a/importer-utils.cpp
++++ b/importer-utils.cpp
+@@ -144 +144 @@
+-    BRepMesh_IncrementalMesh mesh (shape, linDeflection, Standard_False, angDeflection);
++    BRepMesh_IncrementalMesh mesh (shape, linDeflection, Standard_False, angDeflection, Standard_True);
+--- a/importer-xcaf.cpp
++++ b/importer-xcaf.cpp
+@@ -38,0 +39,8 @@
++static bool FindShapeLabel (const TopoDS_Shape& shape, const Handle (XCAFDoc_ShapeTool)& tool, TDF_Label& label)
++{
++    if (shape.ShapeType () != TopAbs_FACE && tool->SearchUsingMap (shape, label, Standard_False, Standard_False)) {
++        return true;
++    }
++    return tool->Search (shape, label);
++}
++
+@@ -42 +50 @@
+-    if (!shapeTool->Search (shape, shapeLabel)) {
++    if (!FindShapeLabel (shape, shapeTool, shapeLabel)) {
+@@ -85 +93 @@
+-    if (!shapeTool->Search (shape, shapeLabel)) {
++    if (!FindShapeLabel (shape, shapeTool, shapeLabel)) {
+@@ -390,0 +399 @@
++    shapeTool->ComputeShapes (shapeTool->Label ());
+--- a/importer-utils.hpp
++++ b/importer-utils.hpp
+@@ -23,0 +24 @@
++    const TopoDS_Face& Topology () const { return face; }

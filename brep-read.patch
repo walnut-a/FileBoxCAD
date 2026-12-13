@@ -1,0 +1,18 @@
+--- a/src/GeomTools/GeomTools.cxx
++++ b/src/GeomTools/GeomTools.cxx
+@@ -17,0 +18 @@
++#include <brep-buffer.hxx>
+@@ -91,0 +93 @@
++  if (FileBoxBrep::Buffer::real(IS, theValue)) return;
+--- a/src/BRepTools/BRepTools_ShapeSet.cxx
++++ b/src/BRepTools/BRepTools_ShapeSet.cxx
+@@ -17,0 +18 @@
++#include <brep-buffer.hxx>
+@@ -1267 +1268 @@
+-      IS >> val;
++      FileBoxBrep::readIndex(IS, val);
+@@ -1644 +1645,3 @@
+-      IS >> n1 >> n2 >> n3;
++      FileBoxBrep::readIndex(IS, n1);
++      FileBoxBrep::readIndex(IS, n2);
++      FileBoxBrep::readIndex(IS, n3);

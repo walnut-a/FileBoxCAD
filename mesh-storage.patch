@@ -1,0 +1,234 @@
+--- a/src/BRepMeshData/BRepMeshData_Curve.hxx
++++ b/src/BRepMeshData/BRepMeshData_Curve.hxx
+@@ -21,0 +22 @@
++#include <vector>
+@@ -68,2 +69,2 @@
+-  IMeshData::Model::SequenceOfPnt  myPoints;
+-  IMeshData::Model::SequenceOfReal myParameters;
++  std::vector<gp_Pnt> myPoints;
++  std::vector<Standard_Real> myParameters;
+--- a/src/BRepMeshData/BRepMeshData_Curve.cxx
++++ b/src/BRepMeshData/BRepMeshData_Curve.cxx
+@@ -24,3 +24 @@
+-BRepMeshData_Curve::BRepMeshData_Curve(const Handle(NCollection_IncAllocator)& theAllocator)
+-    : myPoints(NCollection_OccAllocator<gp_Pnt>(theAllocator)),
+-      myParameters(NCollection_OccAllocator<Standard_Real>(theAllocator))
++BRepMeshData_Curve::BRepMeshData_Curve(const Handle(NCollection_IncAllocator)& /*theAllocator*/)
+@@ -27,0 +26,3 @@
++  // 直线只需两个端点。采样数组独立扩容，避免在共享增量分配器中保留旧缓冲区。
++  myPoints.reserve(2);
++  myParameters.reserve(2);
+--- a/src/BRepMeshData/BRepMeshData_PCurve.hxx
++++ b/src/BRepMeshData/BRepMeshData_PCurve.hxx
+@@ -21,0 +22 @@
++#include <vector>
+@@ -73,3 +74,3 @@
+-  IMeshData::Model::SequenceOfPnt2d   myPoints2d;
+-  IMeshData::Model::SequenceOfReal    myParameters;
+-  IMeshData::Model::SequenceOfInteger myIndices;
++  std::vector<gp_Pnt2d> myPoints2d;
++  std::vector<Standard_Real> myParameters;
++  std::vector<Standard_Integer> myIndices;
+--- a/src/BRepMeshData/BRepMeshData_PCurve.cxx
++++ b/src/BRepMeshData/BRepMeshData_PCurve.cxx
+@@ -27,5 +27,2 @@
+-                                         const Handle(NCollection_IncAllocator)& theAllocator)
+-    : IMeshData_PCurve(theDFace, theOrientation),
+-      myPoints2d(NCollection_OccAllocator<gp_Pnt2d>(theAllocator)),
+-      myParameters(NCollection_OccAllocator<Standard_Real>(theAllocator)),
+-      myIndices(NCollection_OccAllocator<Standard_Integer>(theAllocator))
++                                         const Handle(NCollection_IncAllocator)& /*theAllocator*/)
++    : IMeshData_PCurve(theDFace, theOrientation)
+@@ -32,0 +30,4 @@
++  // 坐标、参数和索引同步增长。追加或插入后，调用方按索引重新获取元素引用。
++  myPoints2d.reserve(2);
++  myParameters.reserve(2);
++  myIndices.reserve(2);
+--- a/src/BRepMeshData/BRepMeshData_Edge.cxx
++++ b/src/BRepMeshData/BRepMeshData_Edge.cxx
+@@ -28 +28 @@
+-      myPCurves(256, myAllocator),
++      myPCurves(2, myAllocator), // 每块两条面上曲线，允许非流形边继续增长。
+--- a/src/BRepMeshData/BRepMeshData_Face.cxx
++++ b/src/BRepMeshData/BRepMeshData_Face.cxx
+@@ -28 +28 @@
+-      myDWires(256, myAllocator)
++      myDWires(4, myAllocator) // 多孔面按需追加小块。
+--- a/src/NCollection/NCollection_IncAllocator.cxx
++++ b/src/NCollection/NCollection_IncAllocator.cxx
+@@ -18,0 +19 @@
++#include <climits>
+@@ -19,0 +21 @@
++#include <cstddef>
+@@ -97,2 +99,10 @@
+-void* NCollection_IncAllocator::AllocateOptimal(const size_t theSize)
+-{
++void* NCollection_IncAllocator::AllocateOptimal(const size_t theRequest)
++{
++  // 方向、索引数组和含指针的对象会交替分配。按实际对齐后的长度记账，
++  // 让下一次分配仍然对齐。块容量为 unsigned，向上取整前先检查范围。
++  constexpr size_t mask = alignof(std::max_align_t) - 1;
++  static_assert((sizeof(IBlock) & mask) == 0);
++  if (theRequest > UINT_MAX - mask)
++    throw Standard_OutOfMemory();
++  const size_t theSize = (theRequest + mask) & ~mask;
++
+--- a/src/BRepMesh/BRepMesh_DelaunayDeflectionControlMeshAlgo.hxx
++++ b/src/BRepMesh/BRepMesh_DelaunayDeflectionControlMeshAlgo.hxx
+@@ -21,0 +22 @@
++#include "step-normals.hxx"
+@@ -85,0 +87,5 @@
++    const auto& aSurface = this->getDFace()->GetSurface();
++    const auto aType = aSurface->GetType();
++    const bool useNormals = aType == GeomAbs_BSplineSurface || aType == GeomAbs_BezierSurface;
++    FileBoxStep::MeshNormals aNormals(aSurface->Surface().Surface(),
++                                      useNormals ? this->getStructure()->NbNodes() : 0);
+@@ -110 +116 @@
+-        splitTriangleGeometry(aTriangle);
++        splitTriangleGeometry(aTriangle, aNormals);
+@@ -208 +214 @@
+-  void splitTriangleGeometry(const BRepMesh_Triangle& theTriangle)
++  void splitTriangleGeometry(const BRepMesh_Triangle& theTriangle, FileBoxStep::MeshNormals& theNormals)
+@@ -227,2 +233,2 @@
+-        usePoint(aCenter2d, NormalDeviation(aNodesInfo[0].Point, aNormal));
+-        splitLinks(aNodesInfo, aNodexIndices);
++        usePoint(aCenter2d, getPoint3d(aCenter2d), NormalDeviation(aNodesInfo[0].Point, aNormal));
++        splitLinks(aNodesInfo, aNodexIndices, theNormals);
+@@ -300 +306,2 @@
+-                  const Standard_Integer (&theNodesIndices)[3])
++                  const Standard_Integer (&theNodesIndices)[3],
++                  FileBoxStep::MeshNormals& theNormals)
+@@ -328 +335,2 @@
+-        if (!usePoint(aMidPnt2d, LineDeviation(theNodesInfo[i].Point, theNodesInfo[j].Point)))
++        const gp_Pnt aMidPnt = getPoint3d(aMidPnt2d);
++        if (!usePoint(aMidPnt2d, aMidPnt, LineDeviation(theNodesInfo[i].Point, theNodesInfo[j].Point)))
+@@ -330 +338 @@
+-          if (!rejectSplitLinksForMinSize(theNodesInfo[i], theNodesInfo[j], aMidPnt2d))
++          if (!rejectSplitLinksForMinSize(theNodesInfo[i], theNodesInfo[j], aMidPnt))
+@@ -332 +340,2 @@
+-            if (!checkLinkEndsForAngularDeviation(theNodesInfo[i], theNodesInfo[j], aMidPnt2d))
++            if (!checkLinkEndsForAngularDeviation(theNodesInfo[i], theNodesInfo[j],
++                                                  theNodesIndices[i], theNodesIndices[j], theNormals))
+@@ -346,3 +355,2 @@
+-                                              const gp_XY&            theMidPoint)
+-  {
+-    const gp_Pnt aPnt = getPoint3d(theMidPoint);
++                                              const gp_Pnt&          aPnt)
++  {
+@@ -357,7 +365,6 @@
+-                                                    const gp_XY& /*theMidPoint*/)
+-  {
+-    gp_Dir                      aNorm1, aNorm2;
+-    const Handle(Geom_Surface)& aSurf = this->getDFace()->GetSurface()->Surface().Surface();
+-
+-    if ((GeomLib::NormEstim(aSurf, theNodeInfo1.Point2d, Precision::Confusion(), aNorm1) == 0)
+-        && (GeomLib::NormEstim(aSurf, theNodeInfo2.Point2d, Precision::Confusion(), aNorm2) == 0))
++                                                    int theFirst, int theLast,
++                                                    FileBoxStep::MeshNormals& theNormals)
++  {
++    gp_Dir aNorm1, aNorm2;
++    if (theNormals.get(theFirst, theNodeInfo1.Point2d, aNorm1)
++        && theNormals.get(theLast, theNodeInfo2.Point2d, aNorm2))
+@@ -371,10 +377,0 @@
+-#if 0
+-    else if (GeomLib::NormEstim(aSurf, theMidPoint, Precision::Confusion(), aNorm1) != 0)
+-    {
+-      // It is better to consider the singular point as a node of triangulation.
+-      // However, it leads to hangs up meshing some faces (including faces with
+-      // degenerated edges). E.g. tests "mesh standard_incmesh Q6".
+-      // So, this code fragment is better to implement in the future.
+-      return Standard_False;
+-    }
+-#endif
+@@ -397,3 +394,3 @@
+-  Standard_Boolean usePoint(const gp_XY& thePnt2d, const DeflectionFunctor& theDeflectionFunctor)
+-  {
+-    const gp_Pnt aPnt = getPoint3d(thePnt2d);
++  Standard_Boolean usePoint(const gp_XY& thePnt2d, const gp_Pnt& aPnt,
++                            const DeflectionFunctor& theDeflectionFunctor)
++  {
+--- a/src/BRepMesh/BRepMesh_CircleTool.hxx
++++ b/src/BRepMesh/BRepMesh_CircleTool.hxx
+@@ -22,0 +23 @@
++#include <step-circles.hxx>
+@@ -58 +59,2 @@
+-  void SetCellSize(const Standard_Real theSizeX, const Standard_Real theSizeY)
++  void SetCellSize(const Standard_Real theSizeX, const Standard_Real theSizeY,
++                   const bool theAppendOnly = false)
+@@ -62 +64 @@
+-    myCellFilter.Reset(aCellSize, myAllocator);
++    myCellFilter.Reset(aCellSize, myAllocator, theAppendOnly);
+@@ -132 +134 @@
+-  IMeshData::CircleCellFilter      myCellFilter;
++  FileBoxStep::CircleGrid          myCellFilter;
+--- a/src/BRepMesh/BRepMesh_Delaun.cxx
++++ b/src/BRepMesh/BRepMesh_Delaun.cxx
+@@ -239 +239 @@
+-                        aDeltaY / Max(theCellsCountV, aScaler));
++                        aDeltaY / Max(theCellsCountV, aScaler), true);
+--- a/src/IntCurveSurface/IntCurveSurface_ThePolyhedronOfHInter.hxx
++++ b/src/IntCurveSurface/IntCurveSurface_ThePolyhedronOfHInter.hxx
+@@ -38 +38,2 @@
+-                                                        const Standard_Real              V2);
++                                                        const Standard_Real              V2,
++                                                        const Standard_Boolean theBuildBoxes = Standard_True);
+@@ -42 +43,2 @@
+-                                                        const TColStd_Array1OfReal&      Vpars);
++                                                        const TColStd_Array1OfReal&      Vpars,
++                                                        const Standard_Boolean theBuildBoxes = Standard_True);
+--- a/src/HLRBRep/HLRBRep_ThePolyhedronOfInterCSurf.hxx
++++ b/src/HLRBRep/HLRBRep_ThePolyhedronOfInterCSurf.hxx
+@@ -45 +45,2 @@
+-                                                    const Standard_Real     V2);
++                                                    const Standard_Real     V2,
++                                                    const Standard_Boolean theBuildBoxes = Standard_True);
+@@ -49 +50,2 @@
+-                                                    const TColStd_Array1OfReal& Vpars);
++                                                    const TColStd_Array1OfReal& Vpars,
++                                                    const Standard_Boolean theBuildBoxes = Standard_True);
+--- a/src/IntCurveSurface/IntCurveSurface_Polyhedron.gxx
++++ b/src/IntCurveSurface/IntCurveSurface_Polyhedron.gxx
+@@ -48 +48,2 @@
+-							const Standard_Real    v2)
++							const Standard_Real    v2,
++                                                        const Standard_Boolean theBuildBoxes)
+@@ -64,0 +66 @@
++  if (theBuildBoxes) FillBounding();
+@@ -73 +75,2 @@
+-							const TColStd_Array1OfReal&    Vpars)
++							const TColStd_Array1OfReal&    Vpars,
++                                                        const Standard_Boolean theBuildBoxes)
+@@ -89,0 +93 @@
++  if (theBuildBoxes) FillBounding();
+@@ -159 +162,0 @@
+-  FillBounding();
+@@ -246 +248,0 @@
+-  FillBounding();
+--- a/src/IntCurvesFace/IntCurvesFace_Intersector.cxx
++++ b/src/IntCurvesFace/IntCurvesFace_Intersector.cxx
+@@ -198,0 +199 @@
++    // 先用整面包围盒排除未命中。三角形包围盒只在首次建立求交索引时生成。
+@@ -205 +206,2 @@
+-                                                                   VPars->ChangeArray1()));
++                                                                   VPars->ChangeArray1(),
++                                                                   OPTIMISATION == 0));
+@@ -210 +212 @@
+-        new IntCurveSurface_ThePolyhedronOfHInter(Hsurface, nbsu, nbsv, U0, V0, U1, V1));
++        new IntCurveSurface_ThePolyhedronOfHInter(Hsurface, nbsu, nbsv, U0, V0, U1, V1, OPTIMISATION == 0));
+@@ -427,0 +430 @@
++      myPolyhedron->FillBounding();
+@@ -485,0 +489 @@
++      myPolyhedron->FillBounding();
+--- a/src/BRepMesh/BRepMesh_FaceChecker.cxx
++++ b/src/BRepMesh/BRepMesh_FaceChecker.cxx
+@@ -252,0 +253,3 @@
++  const auto& aTree1 = myWiresBndBoxTree->Value(theWireIndex);
++  if (aTree1->IsEmpty()) return;
++
+@@ -258 +261,5 @@
+-    const Handle(Segments)&                aSegments2   = myWiresSegments->Value(aWireIt);
++    // 树根包含每条线段及其原始容差。轮廓整体分离时不用逐段查询另一棵树。
++    if (aWireIt != theWireIndex &&
++        (aBndBoxTree2->IsEmpty() || aTree1->Root().Bnd().IsOut(aBndBoxTree2->Root().Bnd())))
++      continue;
++    const Handle(Segments)& aSegments2 = myWiresSegments->Value(aWireIt);

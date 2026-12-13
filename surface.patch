@@ -1,0 +1,288 @@
+--- a/src/Extrema/Extrema_GenExtPS.hxx
++++ b/src/Extrema/Extrema_GenExtPS.hxx
+@@ -27,0 +28 @@
++#include <step-projection.hxx>
+@@ -173,3 +174 @@
+-  Extrema_Array2OfPOnSurfParams myFacePntParams;
+-  Extrema_Array2OfPOnSurfParams myUEdgePntParams;
+-  Extrema_Array2OfPOnSurfParams myVEdgePntParams;
++  FileBoxStep::ProjectionGrid  myGrid;
+--- a/src/Extrema/Extrema_GenExtPS.cxx
++++ b/src/Extrema/Extrema_GenExtPS.cxx
+@@ -430,0 +431 @@
++[[clang::always_inline]]
+@@ -550,3 +551 @@
+-    myFacePntParams.Resize(0, myusample, 0, myvsample, false);
+-    myUEdgePntParams.Resize(1, myusample - 1, 1, myvsample, false);
+-    myVEdgePntParams.Resize(1, myusample, 1, myvsample - 1, false);
++    myGrid.reset(myPoints, myusample, myvsample, mytolu + mytolv);
+@@ -572,8 +571,12 @@
+-  // Step 1. Compute distances to nodes.
+-  for (Standard_Integer NoU = 1; NoU <= myusample; NoU++)
+-  {
+-    for (Standard_Integer NoV = 1; NoV <= myvsample; NoV++)
+-    {
+-      Extrema_POnSurfParams& aParam = myPoints.ChangeValue(NoU, NoV);
+-
+-      aParam.SetSqrDistance(thePoint.SquareDistance(aParam.Value()));
++  // 求最小值时网格按行计算各点距离。最大值的八邻域判断仍使用原始节点表。
++  if (myFlag != Extrema_ExtFlag_MIN)
++  {
++    // Step 1. Compute distances to nodes.
++    for (Standard_Integer NoU = 1; NoU <= myusample; NoU++)
++    {
++      for (Standard_Integer NoV = 1; NoV <= myvsample; NoV++)
++      {
++        Extrema_POnSurfParams& aParam = myPoints.ChangeValue(NoU, NoV);
++
++        aParam.SetSqrDistance(thePoint.SquareDistance(aParam.Value()));
++      }
+@@ -590,36 +593,4 @@
+-    // Step 2. Compute distances to edges.
+-    // Assume UEdge(i, j) = { Point(i, j); Point(i + 1, j    ) }
+-    // Assume VEdge(i, j) = { Point(i, j); Point(i,     j + 1) }
+-    for (Standard_Integer NoU = 1; NoU <= myusample; NoU++)
+-    {
+-      for (Standard_Integer NoV = 1; NoV <= myvsample; NoV++)
+-      {
+-        const Extrema_POnSurfParams& aParam0 = myPoints.Value(NoU, NoV);
+-
+-        if (NoU < myusample)
+-        {
+-          // Compute parameters to UEdge.
+-          const Extrema_POnSurfParams& aParam1 = myPoints.Value(NoU + 1, NoV);
+-          const Extrema_POnSurfParams& anEdgeParam =
+-            ComputeEdgeParameters(Standard_True, aParam0, aParam1, thePoint, aDiffTol);
+-
+-          myUEdgePntParams.SetValue(NoU, NoV, anEdgeParam);
+-        }
+-
+-        if (NoV < myvsample)
+-        {
+-          // Compute parameters to VEdge.
+-          const Extrema_POnSurfParams& aParam1 = myPoints.Value(NoU, NoV + 1);
+-          const Extrema_POnSurfParams& anEdgeParam =
+-            ComputeEdgeParameters(Standard_False, aParam0, aParam1, thePoint, aDiffTol);
+-
+-          myVEdgePntParams.SetValue(NoU, NoV, anEdgeParam);
+-        }
+-      }
+-    }
+-
+-    // Step 3. Compute distances to faces.
+-    // Assume myFacePntParams(i, j) =
+-    // { Point(i, j); Point(i + 1, j); Point(i + 1, j + 1); Point(i, j + 1) }
+-    //   Or
+-    // { UEdge(i, j); VEdge(i + 1, j); UEdge(i, j + 1); VEdge(i, j) }
++    myGrid.measure(myPoints, thePoint, [&](bool alongU, const auto& a, const auto& b) -> const auto& {
++      return ComputeEdgeParameters(alongU, a, b, thePoint, aDiffTol);
++    });
++
+@@ -634,4 +605,6 @@
+-        const Extrema_POnSurfParams& aUE0 = myUEdgePntParams.Value(NoU, NoV);
+-        const Extrema_POnSurfParams& aUE1 = myUEdgePntParams.Value(NoU, NoV + 1);
+-        const Extrema_POnSurfParams& aVE0 = myVEdgePntParams.Value(NoU, NoV);
+-        const Extrema_POnSurfParams& aVE1 = myVEdgePntParams.Value(NoU + 1, NoV);
++        if (myGrid.corner(myPoints, NoU, NoV))
++          continue;
++        const auto& aUE0 = myGrid.edge(myPoints, NoU, NoV, true);
++        const auto& aUE1 = myGrid.edge(myPoints, NoU, NoV + 1, true);
++        const auto& aVE0 = myGrid.edge(myPoints, NoU, NoV, false);
++        const auto& aVE1 = myGrid.edge(myPoints, NoU + 1, NoV, false);
+@@ -670 +643 @@
+-          myFacePntParams.SetValue(NoU, NoV, aEMin);
++          myGrid.select(NoU, NoV, aEMin);
+@@ -694 +667 @@
+-          myFacePntParams.SetValue(NoU, NoV, aParam);
++          myGrid.select(NoU, NoV, aParam);
+@@ -699,12 +672,2 @@
+-    // Fill boundary with RealLast square distance.
+-    for (Standard_Integer NoV = 0; NoV <= myvsample; NoV++)
+-    {
+-      myFacePntParams.ChangeValue(0, NoV).SetSqrDistance(RealLast());
+-      myFacePntParams.ChangeValue(myusample, NoV).SetSqrDistance(RealLast());
+-    }
+-
+-    for (Standard_Integer NoU = 1; NoU < myusample; NoU++)
+-    {
+-      myFacePntParams.ChangeValue(NoU, 0).SetSqrDistance(RealLast());
+-      myFacePntParams.ChangeValue(NoU, myvsample).SetSqrDistance(RealLast());
+-    }
++    for (const auto& point : myGrid.starts())
++      FindSolution(thePoint, point);
+@@ -915,103 +877,0 @@
+-    if (myFlag == Extrema_ExtFlag_MIN || myFlag == Extrema_ExtFlag_MINMAX)
+-    {
+-      Extrema_ElementType anElemType;
+-      Standard_Integer    iU;
+-      Standard_Integer    iV;
+-      Standard_Integer    iU2;
+-      Standard_Integer    iV2;
+-      Standard_Boolean    isMin;
+-      Standard_Integer    i;
+-
+-      for (NoU = 1; NoU < myusample; NoU++)
+-      {
+-        for (NoV = 1; NoV < myvsample; NoV++)
+-        {
+-          const Extrema_POnSurfParams& aParam = myFacePntParams.Value(NoU, NoV);
+-
+-          isMin      = Standard_False;
+-          anElemType = aParam.GetElementType();
+-
+-          if (anElemType == Extrema_Face)
+-          {
+-            isMin = Standard_True;
+-          }
+-          else
+-          {
+-            // Check if it is a boundary edge or corner vertex.
+-            aParam.GetIndices(iU, iV);
+-
+-            if (anElemType == Extrema_UIsoEdge)
+-            {
+-              isMin = (iV == 1 || iV == myvsample);
+-            }
+-            else if (anElemType == Extrema_VIsoEdge)
+-            {
+-              isMin = (iU == 1 || iU == myusample);
+-            }
+-            else if (anElemType == Extrema_Node)
+-            {
+-              isMin = (iU == 1 || iU == myusample) && (iV == 1 || iV == myvsample);
+-            }
+-
+-            if (!isMin)
+-            {
+-              // This is a middle element.
+-              if (anElemType == Extrema_UIsoEdge
+-                  || (anElemType == Extrema_Node && (iU == 1 || iU == myusample)))
+-              {
+-                // Check the down face.
+-                const Extrema_POnSurfParams& aDownParam = myFacePntParams.Value(NoU, NoV - 1);
+-
+-                if (aDownParam.GetElementType() == anElemType)
+-                {
+-                  aDownParam.GetIndices(iU2, iV2);
+-                  isMin = (iU == iU2 && iV == iV2);
+-                }
+-              }
+-              else if (anElemType == Extrema_VIsoEdge
+-                       || (anElemType == Extrema_Node && (iV == 1 || iV == myvsample)))
+-              {
+-                // Check the right face.
+-                const Extrema_POnSurfParams& aRightParam = myFacePntParams.Value(NoU - 1, NoV);
+-
+-                if (aRightParam.GetElementType() == anElemType)
+-                {
+-                  aRightParam.GetIndices(iU2, iV2);
+-                  isMin = (iU == iU2 && iV == iV2);
+-                }
+-              }
+-              else if (iU == NoU && iV == NoV)
+-              {
+-                // Check the lower-left node. For this purpose it is necessary
+-                // to check lower-left, lower and left faces.
+-                isMin = Standard_True;
+-
+-                const Extrema_POnSurfParams* anOtherParam[3] = {
+-                  &myFacePntParams.Value(NoU, NoV - 1),     // Down
+-                  &myFacePntParams.Value(NoU - 1, NoV - 1), // Lower-left
+-                  &myFacePntParams.Value(NoU - 1, NoV)};    // Left
+-
+-                for (i = 0; i < 3 && isMin; i++)
+-                {
+-                  if (anOtherParam[i]->GetElementType() == Extrema_Node)
+-                  {
+-                    anOtherParam[i]->GetIndices(iU2, iV2);
+-                    isMin = (iU == iU2 && iV == iV2);
+-                  }
+-                  else
+-                  {
+-                    isMin = Standard_False;
+-                  }
+-                }
+-              }
+-            }
+-          }
+-
+-          if (isMin)
+-          {
+-            FindSolution(P, aParam);
+-          }
+-        }
+-      }
+-    }
+-
+--- a/src/ProjLib/ProjLib_ProjectOnPlane.hxx
++++ b/src/ProjLib/ProjLib_ProjectOnPlane.hxx
+@@ -37,0 +38,7 @@
++class Geom2d_Curve;
++class Geom_Plane;
++
++namespace FileBoxStep {
++  Handle(Geom2d_Curve) projectPlaneCurve(const Handle(Geom_Curve)& curve, const Handle(Geom_Plane)& plane,
++                                         double first, double last);
++}
+--- a/src/ProjLib/ProjLib_ProjectOnPlane.cxx
++++ b/src/ProjLib/ProjLib_ProjectOnPlane.cxx
+@@ -19,0 +20,6 @@
++#include <ElSLib.hxx>
++#include <Geom2d_BSplineCurve.hxx>
++#include <Geom2d_Line.hxx>
++#include <Geom_Plane.hxx>
++#include <gp_Pln.hxx>
++#include <ProjLib_Plane.hxx>
+@@ -532,0 +539,44 @@
++
++// 沿用三维投影和二维参数化，跳过中间的三维曲线副本。反向、越界和周期曲线走原流程。
++// 每次仍返回独立的可编辑曲线，不改边上保存的几何。
++Handle(Geom2d_Curve) FileBoxStep::projectPlaneCurve(const Handle(Geom_Curve)& curve,
++                                                   const Handle(Geom_Plane)& plane,
++                                                   double first, double last)
++{
++  const bool line = curve->DynamicType() == STANDARD_TYPE(Geom_Line);
++  const bool spline = curve->DynamicType() == STANDARD_TYPE(Geom_BSplineCurve);
++  if ((!line && !spline) || plane->DynamicType() != STANDARD_TYPE(Geom_Plane)
++      || !(first < last && first >= curve->FirstParameter() && last <= curve->LastParameter()))
++    return {};
++  const gp_Ax3& axes = plane->Position();
++  const gp_Dir& normal = axes.Direction();
++
++  if (line)
++  {
++    const auto source = static_cast<const Geom_Line&>(*curve).Lin();
++    const auto dir = ProjectVec(axes, normal, gp_Vec(source.Direction()));
++    if (Abs(dir.Magnitude() - 1.) < Precision::Confusion())
++    {
++      const gp_Lin result(ProjectPnt(axes, normal, source.Location()), gp_Dir(dir));
++      return new Geom2d_Line(ProjLib_Plane(plane->Pln(), result).Line());
++    }
++  }
++
++  if (spline && !curve->IsPeriodic())
++  {
++    const auto& c = static_cast<const Geom_BSplineCurve&>(*curve);
++    const auto pln = plane->Pln();
++    TColgp_Array1OfPnt2d poles(1, c.NbPoles());
++    for (int i = 1; i <= c.NbPoles(); ++i)
++    {
++      double u, v;
++      ElSLib::Parameters(pln, ProjectPnt(axes, normal, c.Pole(i)), u, v);
++      poles(i).SetCoord(u, v);
++    }
++    if (c.IsRational())
++      return new Geom2d_BSplineCurve(poles, *c.Weights(), c.Knots(), c.Multiplicities(), c.Degree());
++    return new Geom2d_BSplineCurve(poles, c.Knots(), c.Multiplicities(), c.Degree());
++  }
++  return {};
++}
++
+--- a/src/BRep/BRep_Tool.cxx
++++ b/src/BRep/BRep_Tool.cxx
+@@ -49,0 +50 @@
++#include <ProjLib_ProjectOnPlane.hxx>
+@@ -397,0 +399,3 @@
++
++  if (auto result = FileBoxStep::projectPlaneCurve(C3D, GP, f, l))
++    return result;

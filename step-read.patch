@@ -1,0 +1,296 @@
+--- a/src/StepFile/lex.step.cxx
++++ b/src/StepFile/lex.step.cxx
+@@ -567,0 +568 @@
++#include "step-coordinates.hxx"
+@@ -579,0 +581,24 @@
++
++void step::scanner::readCoordinates()
++{
++  if (YY_START != INITIAL || yy_more_flag || myDataModel->GetModePrint() != 0)
++    return;
++  // Flex 在当前记号后临时写入 NUL。恢复原字符，遇到首条不能确认的记录就交还控制权。
++  char* p = yy_c_buf_p;
++  *p = yy_hold_char;
++  for (;;)
++  {
++    while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')
++    {
++      yylineno += (*p == '\n');
++      ++p;
++    }
++    char* next = FileBoxStep::coordinate(p, *myDataModel, points, &yylineno);
++    if (!next)
++      break;
++    p = next;
++  }
++  yy_c_buf_p = p;
++  yy_hold_char = *p;
++  *p = '\0';
++}
+@@ -731,0 +757,16 @@
++      if (YY_START == INITIAL && yy_more_len == 0)
++      {
++        while (*yy_bp == ' ' || *yy_bp == '\n' || *yy_bp == '\r' || *yy_bp == '\t')
++        {
++          yylineno += (*yy_bp == '\n');
++          ++yy_bp;
++        }
++        yy_cp = yy_bp;
++        yy_act = FileBoxStep::tokenRule(yy_cp);
++        if (yy_act != FileBoxStep::fallback)
++        {
++          YY_DO_BEFORE_ACTION;
++          goto do_action;
++        }
++        yy_cp = yy_bp;
++      }
+--- a/src/StepData/StepData_StepReaderData.cxx
++++ b/src/StepData/StepData_StepReaderData.cxx
+@@ -51,0 +52,2 @@
++#include <cfenv>
++#include <cstring>
+@@ -384,0 +387,14 @@
++// 编号通常只有几位十进制数。其余输入（含可能越界的值）沿用原转换。
++static int fileboxStepNumber(const char* text)
++{
++  int value = 0;
++  for (const char* p = text; *p; ++p)
++  {
++    const unsigned digit = *p - '0';
++    if (digit > 9 || value > 99999999)
++      return atoi(text);
++    value = value * 10 + int(digit);
++  }
++  return value;
++}
++
+@@ -395 +411,8 @@
+-  thetypes.ChangeValue(num) = thenametypes.Add(TCollection_AsciiString(type));
++  static const TCollection_AsciiString point("CARTESIAN_POINT");
++  static const TCollection_AsciiString sublist("/* (SUB) */");
++  if (type && std::strcmp(type, "CARTESIAN_POINT") == 0)
++    thetypes.ChangeValue(num) = thenametypes.Add(point);
++  else if (type && std::strcmp(type, "/* (SUB) */") == 0)
++    thetypes.ChangeValue(num) = thenametypes.Add(sublist);
++  else
++    thetypes.ChangeValue(num) = thenametypes.Add(TCollection_AsciiString(type));
+@@ -400 +423 @@
+-      numlst = atoi(&ident[1]);
++      numlst = fileboxStepNumber(ident + 1);
+@@ -409 +432 @@
+-    numlst = atoi(&ident[1]);
++    numlst = fileboxStepNumber(ident + 1);
+@@ -477 +500 @@
+-      numid = atoi(&aval[1]);
++      numid = fileboxStepNumber(aval + 1);
+@@ -492 +515 @@
+-    Standard_Integer numid = atoi(&aval[1]);
++    Standard_Integer numid = fileboxStepNumber(aval + 1);
+@@ -1401,0 +1425,30 @@
++// 15 位以内的普通十进制数，整数和分母都能由 double 精确表示。
++// 与本版 Strtod 的短数字分支一样，只在最后一次除法舍入。其余原文交回 Strtod。
++double fileboxStepReal(const char* text)
++{
++  const bool negative = *text == '-';
++  const char* p = text + (negative || *text == '+');
++  unsigned long long digits = 0;
++  int count = 0, point = -1;
++  for (;; ++p)
++  {
++    const unsigned digit = *p - '0';
++    if (digit < 10 && count < 15)
++    {
++      digits = digits * 10 + digit;
++      ++count;
++    }
++    else if (*p == '.' && point == -1)
++      point = count;
++    else
++      break;
++  }
++  if (*p || count == 0 || std::fegetround() != FE_TONEAREST)
++    return Interface_FileReaderData::Fastof(text);
++  const double value = negative ? -double(digits) : double(digits);
++  if (point < 0 || point == count) return value;
++  static constexpr double powers[] = {1., 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
++                                      1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
++  return value / powers[count - point];
++}
++
+@@ -1413 +1466 @@
+-      val = Interface_FileReaderData::Fastof(FP.CValue());
++      val = fileboxStepReal(FP.CValue());
+@@ -1682,9 +1735,9 @@
+-      /*Standard_CString anStr = FP.CValue();
+-      if(strlen(anStr) < 3)
+-        val = new TCollection_HAsciiString("");
+-      else {
+-        val = new TCollection_HAsciiString(FP.CValue());
+-        CleanText (val);
+-      }*/
+-      val = new TCollection_HAsciiString(FP.CValue());
+-      cleanText(val);
++      const char* text = FP.CValue();
++      // 空名称仍各有独立对象，跳过对引号的分配和随后的释放。
++      if (text && std::strcmp(text, "''") == 0)
++        val = new TCollection_HAsciiString;
++      else
++      {
++        val = new TCollection_HAsciiString(text);
++        cleanText(val);
++      }
+--- a/src/StepFile/StepFile_ReadData.cxx
++++ b/src/StepFile/StepFile_ReadData.cxx
+@@ -154 +154 @@
+-  if (strcmp(theNewText, aTextOfCarPnt) == 0)
++  if (theLenText == sizeof(aTextOfCarPnt) - 1 && memcmp(theNewText, aTextOfCarPnt, theLenText) == 0)
+@@ -174 +174,2 @@
+-  strcpy(myResText, theNewText);
++  memcpy(myResText, theNewText, theLenText);
++  myResText[theLenText] = '\0';
+@@ -375 +376 @@
+-    myOtherAlloc.Reset(true);
++    myOtherAlloc.clear();
+@@ -380 +381 @@
+-    myTextAlloc.Reset(true);
++    myTextAlloc.clear();
+--- a/src/StepFile/StepFile_ReadData.hxx
++++ b/src/StepFile/StepFile_ReadData.hxx
+@@ -22 +22 @@
+-#include <NCollection_IncAllocator.hxx>
++#include "step-storage.hxx"
+@@ -237,2 +237,2 @@
+-  NCollection_IncAllocator myTextAlloc;  //!< Allocator for store text
+-  NCollection_IncAllocator myOtherAlloc; //!< Allocator for internal tools
++  FileBoxStep::Storage<1> myTextAlloc;  //!< Allocator for store text
++  FileBoxStep::Storage<alignof(void*)> myOtherAlloc; //!< Allocator for internal tools
+--- a/src/Interface/Interface_ParamList.cxx
++++ b/src/Interface/Interface_ParamList.cxx
+@@ -17,0 +18 @@
++#include <step-storage.hxx>
+@@ -26 +27,3 @@
+-    : myVector(theIncrement)
++    : myVector(theIncrement, theIncrement > 256
++                                 ? new FileBoxStep::Storage<alignof(Interface_FileParameter)>()
++                                 : nullptr)
+@@ -52 +55,3 @@
+-  if (ind >= myVector.Length())
++  if (ind == myVector.Length())
++    return myVector.Appended();
++  if (ind > myVector.Length())
+--- a/src/Interface/Interface_ParamSet.cxx
++++ b/src/Interface/Interface_ParamSet.cxx
+@@ -25 +25,2 @@
+-  thelist  = new Interface_ParamList; // (nst,nst+nres+2);
++  // 大表按已知参数数目分块，限制每块的容量。小表沿用默认分配器。
++  thelist = new Interface_ParamList(nres >= 8192 ? Min(nres, 131072) : 256);
+--- a/src/Interface/Interface_Graph.cxx
++++ b/src/Interface/Interface_Graph.cxx
+@@ -17,0 +18,3 @@
++#include <step-links.hxx>
++#include <StepGeom_CartesianPoint.hxx>
++#include <StepGeom_Direction.hxx>
+@@ -89 +92 @@
+-  thesharings         = agraph.SharingTable();
++  thesharings         = agraph.thesharings;
+@@ -104 +107 @@
+-  thesharings = theOther.SharingTable();
++  thesharings = theOther.thesharings;
+@@ -134 +137 @@
+-  return thesharings;
++  return thesharings->table();
+@@ -143,2 +146 @@
+-  thesharings = new TColStd_HArray1OfListOfInteger(1,n);//TColStd_HArray1OfTransient(1,n);//Clear();
+-  // clang-format on
++  thesharings = new FileBoxStep::Links(n);
+@@ -153 +155,6 @@
+-    Handle(Standard_Transient) ent = themodel->Value(i);
++    const Handle(Standard_Transient)& ent = themodel->Value(i);
++    // AP214 的坐标点和方向仅包含数值，没有出边。重新定义过的内容仍交给 Shareds。
++    if (!ent.IsNull() && (ent->DynamicType() == STANDARD_TYPE(StepGeom_CartesianPoint)
++                          || ent->DynamicType() == STANDARD_TYPE(StepGeom_Direction))
++        && !themodel->IsRedefinedContent(i))
++      continue;
+@@ -156 +163,2 @@
+-    Interface_EntityIterator iter = GetShareds(ent);
++    // GetShareds 会把 Shareds 的结果再完整复制一次，这里只遍历一次。
++    Interface_EntityIterator iter = Shareds(ent);
+@@ -159 +167 @@
+-    for (iter.Start(); iter.More(); iter.Next())
++    for (; iter.More(); iter.Next())
+@@ -174 +182 @@
+-      thesharings->ChangeValue(num).Append(i);
++      thesharings->append(num, i);
+@@ -472,2 +479,0 @@
+-  // return Handle(TColStd_HSequenceOfTransient)::DownCast(thesharings->Value(num));
+-  const TColStd_ListOfInteger&         alist     = thesharings->Value(num);
+@@ -475,3 +481 @@
+-  TColStd_ListIteratorOfListOfInteger  aIt(alist);
+-  for (; aIt.More(); aIt.Next())
+-    aSharings->Append(Entity(aIt.Value()));
++  thesharings->each(num, [&](int source) { aSharings->Append(Entity(source)); });
+@@ -525,4 +529,4 @@
+-  Standard_Integer         nb = thesharings->Length();
+-  for (Standard_Integer i = 1; i <= nb; i++)
+-  {
+-    if (!thesharings->Value(i).IsEmpty())
++  Standard_Integer         nb = thesharings->size();
++  for (Standard_Integer i = 1; i <= nb; i++)
++  {
++    if (!thesharings->empty(i))
+--- a/src/Interface/Interface_ShareTool.cxx
++++ b/src/Interface/Interface_ShareTool.cxx
+@@ -99,3 +99 @@
+-  const Interface_Graph&               thegraph = theHGraph->Graph();
+-  Handle(TColStd_HSequenceOfTransient) list     = thegraph.GetShareds(ent);
+-  return (!list.IsNull() && list->Length() > 0);
++  return Graph().Shareds(ent).More();
+--- a/src/StepFile/step.tab.hxx
++++ b/src/StepFile/step.tab.hxx
+@@ -794,0 +795 @@
++namespace FileBoxStep { class CartesianPoints; }
+@@ -809,0 +811,2 @@
++  void readCoordinates();
++  FileBoxStep::CartesianPoints* points = nullptr;
+--- a/src/StepFile/StepFile_Read.cxx
++++ b/src/StepFile/StepFile_Read.cxx
+@@ -42,0 +43,2 @@
++#include "step-coordinates.hxx"
++#include <StepAP214_Protocol.hxx>
+@@ -94,0 +97 @@
++  FileBoxStep::CartesianPoints points;
+@@ -99,0 +103,3 @@
++    if (theRecogData.IsNull() && theRecogHeader.IsNull() && !theProtocol.IsNull()
++        && theProtocol->DynamicType() == STANDARD_TYPE(StepAP214_Protocol))
++      aScanner.points = &points;
+@@ -170 +176 @@
+-  StepData_StepReaderTool readtool(undirec, theProtocol);
++  FileBoxStep::PointReader readtool(undirec, theProtocol, points);
+--- a/src/StepFile/step.tab.cxx
++++ b/src/StepFile/step.tab.cxx
+@@ -608,0 +609,6 @@
++
++          // 只在一条普通语句已经完整归约、且没有预读下一记号时尝试。
++          case 31: // bloc: entlab '=' unent ';'
++            if (yyla.empty() && !YYRECOVERING())
++              scanner->readCoordinates();
++            break;
+--- a/src/Interface/Interface_Graph.hxx
++++ b/src/Interface/Interface_Graph.hxx
+@@ -31,0 +32 @@
++namespace FileBoxStep { class Links; }
+@@ -262 +263 @@
+-  Handle(TColStd_HArray1OfListOfInteger) thesharings;
++  Handle(FileBoxStep::Links)            thesharings;
+--- a/src/Interface/Interface_InterfaceModel.cxx
++++ b/src/Interface/Interface_InterfaceModel.cxx
+@@ -25,0 +26 @@
++#include <step-storage.hxx>
+@@ -292 +293,2 @@
+-  return (semantic ? therepch.IsBound(num) : thereports.IsBound(num));
++  return semantic ? (!therepch.IsEmpty() && therepch.IsBound(num))
++                  : (!thereports.IsEmpty() && thereports.IsBound(num));
+@@ -488,0 +491,3 @@
++  // 对空的大模型，编号节点随整个实体表释放。
++  if (nbent >= 8192 && theentities.IsEmpty())
++    theentities.Clear(Handle(NCollection_BaseAllocator)(new FileBoxStep::Storage<alignof(void*)>()));

@@ -1,0 +1,42 @@
+--- a/src/STEPCAFControl/STEPCAFControl_Controller.cxx
++++ b/src/STEPCAFControl/STEPCAFControl_Controller.cxx
+@@ -27,4 +27,6 @@
+ {
++#if !defined(FILEBOX_CAD_IMPORT_ONLY)
+   Handle(STEPCAFControl_ActorWrite) ActWrite = new STEPCAFControl_ActorWrite;
+   myAdaptorWrite                             = ActWrite;
++#endif
+ }
+--- a/src/STEPControl/STEPControl_Controller.cxx
++++ b/src/STEPControl/STEPControl_Controller.cxx
+@@ -342,6 +342,8 @@
+   aMutex.Unlock();
+
++#if !defined(FILEBOX_CAD_IMPORT_ONLY)
+   Handle(STEPControl_ActorWrite) ActWrite = new STEPControl_ActorWrite;
+   myAdaptorWrite                          = ActWrite;
++#endif
+
+   Handle(StepSelect_WorkLibrary) swl = new StepSelect_WorkLibrary;
+@@ -450,2 +452,5 @@
+ {
++#if defined(FILEBOX_CAD_IMPORT_ONLY)
++  return IFSelect_RetError;
++#else
+   if (modeshape < 0 || modeshape > 4)
+@@ -474,2 +479,3 @@
+   return aStatus;
++#endif
+ }
+--- a/src/RWStepAP214/RWStepAP214_ReadWriteModule.cxx
++++ b/src/RWStepAP214/RWStepAP214_ReadWriteModule.cxx
+@@ -10833,2 +10833,5 @@
+ {
++#if defined(FILEBOX_CAD_IMPORT_ONLY)
++  throw Standard_Failure("STEP export is disabled in FileBoxCAD");
++#else
+   if (CN == 0)
+@@ -15715,2 +15718,3 @@
+   }
++#endif
+ }

@@ -1,0 +1,24 @@
+--- a/src/TNaming/TNaming_NamedShape.cxx
++++ b/src/TNaming/TNaming_NamedShape.cxx
+@@ -172,3 +172,2 @@
+-static void RemoveNode(Standard_Boolean                   MapExist,
+-                       TNaming_DataMapOfShapePtrRefShape& M,
+-                       TNaming_Node*&                     N)
++// 文档销毁时根映射可能已经释放，仍要从形状的使用链中移除节点。
++static void RemoveNode(TNaming_DataMapOfShapePtrRefShape* M, TNaming_Node*& N)
+@@ -187,2 +186,2 @@
+-        if (MapExist)
+-          M.UnBind(pos->Shape());
++        if (M != nullptr)
++          M->UnBind(pos->Shape());
+@@ -227,2 +226,2 @@
+-        if (MapExist)
+-          M.UnBind(pns->Shape());
++        if (M != nullptr)
++          M->UnBind(pns->Shape());
+@@ -282 +281 @@
+-    RemoveNode(MapExist, *M, p);
++    RemoveNode(M, p);
+@@ -349 +348 @@
+-      RemoveNode(MapExist, *M, p);
++      RemoveNode(M, p);

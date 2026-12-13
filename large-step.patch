@@ -1,0 +1,30 @@
+--- a/src/STEPControl/STEPControl_ActorRead.cxx
++++ b/src/STEPControl/STEPControl_ActorRead.cxx
+@@ -42,0 +43 @@
++#include "step-batch.hxx"
+@@ -360 +361,4 @@
+-  return TransferShape(start, TP, aLocalFactors, Standard_True, aTrsfUse, theProgress);
++  FileBoxStep::Batch pending;
++  auto result = TransferShape(start, TP, aLocalFactors, Standard_True, aTrsfUse, theProgress);
++  pending.finish(result, TP);
++  return result;
+@@ -1701,4 +1705,7 @@
+-      XSAlgo_ShapeProcessor aShapeProcessor(aParameters);
+-      mappedShape =
+-        aShapeProcessor.ProcessShape(mappedShape, GetProcessingFlags().first, aPS.Next());
+-      aShapeProcessor.MergeTransferInfo(TP, nbTPitems);
++      if (!FileBoxStep::Batch::defer(mappedShape, aParameters, GetProcessingFlags().first))
++      {
++        XSAlgo_ShapeProcessor aShapeProcessor(aParameters);
++        mappedShape =
++          aShapeProcessor.ProcessShape(mappedShape, GetProcessingFlags().first, aPS.Next());
++        aShapeProcessor.MergeTransferInfo(TP, nbTPitems);
++      }
+--- a/src/BRepMesh/BRepMesh_BaseMeshAlgo.cxx
++++ b/src/BRepMesh/BRepMesh_BaseMeshAlgo.cxx
+@@ -247,0 +248,5 @@
++      // Delaunay construction vertices have no 3D coordinates in the source mesh.
++      if (aNode[i] < 1 || aNode[i] > myNodesMap->Size())
++      {
++        return Handle(Poly_Triangulation)();
++      }
