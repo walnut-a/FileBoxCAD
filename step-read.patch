@@ -46,10 +46,18 @@
 +      }
 --- a/src/StepData/StepData_StepReaderData.cxx
 +++ b/src/StepData/StepData_StepReaderData.cxx
-@@ -51,0 +52,2 @@
+@@ -51,0 +52,3 @@
 +#include <cfenv>
 +#include <cstring>
-@@ -384,0 +387,14 @@
++#include "step-text.hxx"
+@@ -131 +134,5 @@
+-  Resource_Unicode::ConvertFormatToUnicode(mySourceCodePage, theVal->ToCString() + 1, aResString);
++  const char* text = theVal->ToCString() + 1;
++  const auto utf8 = mySourceCodePage == Resource_FormatType_UTF8
++    ? FileBoxStep::legacyUTF8(text, theVal->Length() - 1)
++    : std::string();
++  Resource_Unicode::ConvertFormatToUnicode(mySourceCodePage, utf8.empty() ? text : utf8.c_str(), aResString);
+@@ -384,0 +392,14 @@
 +// 编号通常只有几位十进制数。其余输入（含可能越界的值）沿用原转换。
 +static int fileboxStepNumber(const char* text)
 +{
@@ -64,7 +72,7 @@
 +  return value;
 +}
 +
-@@ -395 +411,8 @@
+@@ -395 +416,8 @@
 -  thetypes.ChangeValue(num) = thenametypes.Add(TCollection_AsciiString(type));
 +  static const TCollection_AsciiString point("CARTESIAN_POINT");
 +  static const TCollection_AsciiString sublist("/* (SUB) */");
@@ -74,19 +82,19 @@
 +    thetypes.ChangeValue(num) = thenametypes.Add(sublist);
 +  else
 +    thetypes.ChangeValue(num) = thenametypes.Add(TCollection_AsciiString(type));
-@@ -400 +423 @@
+@@ -400 +428 @@
 -      numlst = atoi(&ident[1]);
 +      numlst = fileboxStepNumber(ident + 1);
-@@ -409 +432 @@
+@@ -409 +437 @@
 -    numlst = atoi(&ident[1]);
 +    numlst = fileboxStepNumber(ident + 1);
-@@ -477 +500 @@
+@@ -477 +505 @@
 -      numid = atoi(&aval[1]);
 +      numid = fileboxStepNumber(aval + 1);
-@@ -492 +515 @@
+@@ -492 +520 @@
 -    Standard_Integer numid = atoi(&aval[1]);
 +    Standard_Integer numid = fileboxStepNumber(aval + 1);
-@@ -1401,0 +1425,30 @@
+@@ -1401,0 +1430,30 @@
 +// 15 位以内的普通十进制数，整数和分母都能由 double 精确表示。
 +// 与本版 Strtod 的短数字分支一样，只在最后一次除法舍入。其余原文交回 Strtod。
 +double fileboxStepReal(const char* text)
@@ -117,10 +125,10 @@
 +  return value / powers[count - point];
 +}
 +
-@@ -1413 +1466 @@
+@@ -1413 +1471 @@
 -      val = Interface_FileReaderData::Fastof(FP.CValue());
 +      val = fileboxStepReal(FP.CValue());
-@@ -1682,9 +1735,9 @@
+@@ -1682,9 +1740,9 @@
 -      /*Standard_CString anStr = FP.CValue();
 -      if(strlen(anStr) < 3)
 -        val = new TCollection_HAsciiString("");

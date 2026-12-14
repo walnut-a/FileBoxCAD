@@ -5,6 +5,7 @@
 #include "importer-brep.hpp"
 #include "importer-step.hpp"
 #include "importer-utils.hpp"
+#include "mesh-part.hxx"
 #include <NCollection_DataMap.hxx>
 #include <OSD_Parallel.hxx>
 #include <OSD_ThreadPool.hxx>
@@ -162,10 +163,7 @@ static std::string rgb(const Color &c) {
     return s;
 }
 
-struct Part {
-    std::vector<float> positions, normals;
-    std::vector<uint32_t> indices;
-};
+using FileBoxMesh::Part;
 
 class Scene {
     std::vector<Part> parts;
@@ -176,19 +174,23 @@ class Scene {
     void append(const Mesh &mesh) {
         Part part;
         std::string faces = "[";
+        // 当前零件只计实际保留的数组。遇到坏法线后，清空的整组法线不再占用输出预算。
+        auto exceedsLimit = [&](size_t extra) {
+            return bytes + part.byteSize() + extra + faces.size() + metadata.size() > outputLimit;
+        };
         auto add = [&](auto &values, auto x, auto y, auto z) {
-            bytes += 12;
-            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
-                bytes + faces.size() + metadata.size() > outputLimit) {
-                throw std::runtime_error("Invalid mesh");
-            }
+            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) throw std::runtime_error("Invalid mesh");
+            if (exceedsLimit(3 * sizeof(x))) throw std::runtime_error("Invalid mesh size");
             values.insert(values.end(), {x, y, z});
         };
         mesh.EnumerateFaces([&](const Face &face) {
             const auto first = part.indices.size() / 3;
             const auto base = uint32_t(part.positions.size() / 3);
             face.EnumerateVertices([&](float x, float y, float z) { add(part.positions, x, y, z); });
-            face.EnumerateNormals([&](float x, float y, float z) { add(part.normals, x, y, z); });
+            face.EnumerateNormals([&](float x, float y, float z) {
+                part.addNormal(x, y, z);
+                if (exceedsLimit(0)) throw std::runtime_error("Invalid mesh size");
+            });
             face.EnumerateTriangles([&](uint32_t a, uint32_t b, uint32_t c) {
                 add(part.indices, base + a, base + b, base + c);
             });
@@ -207,7 +209,8 @@ class Scene {
             }
         });
         if (part.positions.empty() || part.indices.empty()) return;
-        if (part.normals.size() != part.positions.size()) part.normals.clear();
+        part.finishNormals();
+        bytes += part.byteSize();
         Color color;
         const auto tint = colors.enabled && mesh.GetColor(color) ? rgb(color) : "null";
         if (!parts.empty()) metadata += ',';

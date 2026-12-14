@@ -15,7 +15,7 @@ src="$deps/occt-import-js/src"
 (cd "$work" && /usr/bin/python3 "$root/build_kernel.py" "$deps/OCCT-7_9_1")
 flags=(-Os -fvisibility=hidden -fvisibility-inlines-hidden -DOCCT_STATIC_BUILD -DOCCT_NO_PLUGINS
        -DNDEBUG -std=c++17 -isystem "$work/include")
-libs=("$work/libFileBoxCAD.a" -Wl,-dead_strip,-dead_strip_dylibs,-x)
+libs=("$work/libFileBoxCAD.a" -framework CoreFoundation -Wl,-dead_strip,-dead_strip_dylibs,-x)
 if [[ -n "${OCCT_TEST_SOURCE:-}" ]]; then
     xcrun clang++ "${flags[@]}" "$OCCT_TEST_SOURCE" "${libs[@]}" -o "$work/check-kernel"
     "$work/check-kernel"

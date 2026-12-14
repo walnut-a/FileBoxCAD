@@ -4,7 +4,7 @@ FileBoxCAD 是 macOS 上独立运行的 STEP 和 BREP 预览解析器。它从�
 
 ## 构建和重新链接
 
-需要 Apple Silicon Mac、macOS 14 或更高版本及 Xcode 命令行工具。安装包与对应的离线源码包放在[同一版本的发布页](https://github.com/walnut-a/FileBox-Public/releases)。下载对应的 `FileBoxCAD_*_source.tar.gz`，解压后进入 `FileBoxCAD` 目录执行下列命令。
+需要 Apple Silicon Mac、macOS 14 或更高版本及 Xcode 命令行工具。OCCT 和导入器静态链接，旧版 STEP 字符串使用系统 CoreFoundation 转码。安装包与对应的离线源码包放在[同一版本的发布页](https://github.com/walnut-a/FileBox-Public/releases)。下载对应的 `FileBoxCAD_*_source.tar.gz`，解压后进入 `FileBoxCAD` 目录执行下列命令。
 
 ```sh
 ./build-static.sh ./build

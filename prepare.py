@@ -73,6 +73,7 @@ def prepare(out):
     additions = {
         "GeomTools": ["brep-buffer"],
         "StepFile": ["step-tokens", "step-storage", "step-coordinates", "step-links"],
+        "StepData": ["step-text"],
         "BSplSLib": ["step-coefficients"],
         "Extrema": ["step-projection"],
         "BRepMesh": ["step-normals", "step-circles"],

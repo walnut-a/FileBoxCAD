@@ -124,7 +124,8 @@ def main():
         compiler = str(llvm / 'clang++')
         # 只查询一次交叉编译选项，避免每个单元都启动 em++ 的 Python 驱动。
         cflags = subprocess.check_output(['em++', '--cflags', '-fwasm-exceptions'], text=True)
-        flags = shlex.split(cflags) + flags
+        # OCCT 断言保留 __FILE__。固定路径，避免打入构建机用户名和随机临时目录。
+        flags = shlex.split(cflags) + [f'-ffile-prefix-map={root}=OCCT'] + flags
     else:
         flags = ['-DFILEBOX_CAD_IMPORT_ONLY', *flags]
         compiler = subprocess.check_output(['xcrun', '--find', 'clang++'], text=True).strip()
